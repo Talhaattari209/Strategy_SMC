@@ -1,48 +1,23 @@
-# Machine Learning Module (`src/ml`)
+# Machine Learning & Reinforcement Learning in TraderSuit Pro
 
-The `ml` module provides the probabilistic gating and pattern recognition layers for the **Ruggedized Quant v2.0** platform. It ensures that only trades with a high statistical "edge" reach the execution stage.
+This directory contains the components for the intelligence layers of the trading system.
 
-## 🏗️ Architecture
+## 1. Machine Learning (ML)
+We utilize ML for **Non-linear Filtering** and **Pattern Recognition**:
 
-The module is structured into three primary components:
+*   **Meta-Labeling (`src/ml/meta_labeling`)**: A secondary model that takes primary strategy signals and historical trade features to estimate the P(success). This allows the system to filter out "low confidence" trades, significantly improving the Profit Factor.
+*   **Pattern Recognition (`src/ml/pattern_recognition`)**: Uses hybrid CNN (Convolutional Neural Networks) for candlestick shape detection and LSTM (Long Short-Term Memory) for temporal momentum dependencies.
 
-1.  **Meta-Labeling Pipeline**: A multi-step classifier that acts as a gatekeeper for SMC signals.
-2.  **Pattern Recognition**: A heuristic-based system that identifies specific price-action patterns around signal areas.
-3.  **Training Infrastructure**: Automated walk-forward validation and model persistence.
+## 2. Reinforcement Learning (RL)
+RL is primarily explored for **Dynamic Portfolio Optimization**:
 
----
+*   **Agent Environment (`src/rl/environment`)**: A custom OpenAI Gym-compatible environment that represents the portfolio state (exposure, equity, volatility).
+*   **Policy Learning (`src/rl/agents`)**: PPO (Proximal Policy Optimization) agents are used to learn optimal position sizing and deleveraging rules in response to regime shifts, going beyond static Kelly-based sizing.
 
-## 📂 File Breakdown
+## 3. Bayesian Optimization
+Located in `src/research/optimization`, this engine uses **Tree-structured Parzen Estimators (TPE)** to find the global optimum for:
+*   Strategy windows (e.g., Donchian/Bollinger periods).
+*   Risk-per-trade fractions.
+*   Regime detection sensitivities.
 
-### 1. `meta_labeling/model.py` — The Gatekeeper
-*The `MetaModel` class implements a 5-step probabilistic pipeline.*
-
-*   **Step 1: GARCH Forecast**: Predicts next-bar volatility.
-*   **Step 2: Monte Carlo Edge**: Runs 500-path simulations using GBM to estimate trade success probability.
-*   **Step 3: RandomForest Prediction**: A walk-forward trained classifier providing a data-driven probability.
-*   **Step 4: Contextual Calibration**: Applies heuristic bonuses/penalties based on session overlaps, zone freshness, and HTF confluence.
-*   **Step 5: Blended Probability**: Computes a weighted average: `0.4*RF + 0.4*MC + 0.2*Heuristic`.
-*   **The Gate**: Signals are rejected if the final probability is **< 0.62**.
-
-### 2. `pattern_recognition/model.py` — Spatial Scorer
-*The `PatternRecognizer` class analyzes the 30-bar price window around a signal.*
-
-*   **Pattern Labeling**: Identifies states like `MATURE_CONSOLIDATION_BREAKOUT_PENDING` or `STRONG_SMC_BULLISH_REVERSAL`.
-*   **Probability Boosts**: Provides additive boosts to the `MetaModel` score if a specific pattern matches the SMC scenario type (e.g., +0.10 for a reversal pattern on a liquidity sweep).
-*   **Features**: Calculates variance (CV), level touch counts, and V-shape reversal scores.
-
-### 3. `pipeline.py` — Model Orchestrator
-*The `MLPipeline` class manages the lifecycle of the meta-models.*
-
-*   **Walk-Forward Training**: Uses `TimeSeriesSplit` to ensure models are validated on out-of-sample data, simulating real-world performance.
-*   **Model Persistence**: Handles saving and loading models as `.joblib` files with timestamped versioning.
-*   **Inference**: Provides high-level methods to predict success probabilities for new trade candidates.
-
----
-
-## 🔗 Integration with Larger Project
-
-*   **Core Engine**: The `MetaModel` pulls `GARCH11` and `MonteCarloEngine` from `src.core.math_engine`.
-*   **Scenario Engine**: All SMC trade candidates generated in `src.scenarios` are passed to `MetaModel.predict()` before execution.
-*   **Data Contracts**: Consumes the `TradeCandidate` dataclass for feature consistency.
-*   **RL Module**: The probabilities generated here serve as key features for the `ExecutionEnv` observation vector in `src.rl`.
+This ensures the system parameters are not "manually tuned" but rather data-driven.

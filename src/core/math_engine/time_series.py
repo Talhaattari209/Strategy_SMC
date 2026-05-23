@@ -1,105 +1,99 @@
-"""
-Time-Series Models: GARCH, ARIMA, and Fourier cycle detection.
-
-Provides:
-  - GARCH11          : intra-session volatility forecasting (σ²_t = ω + α·r²_{t-1} + β·σ²_{t-1})
-  - FourierCycleDetector : dominant session-cycle frequency extraction via FFT
-  - ARIMA            : simplified rolling price-change forecast
-
-GARCH11 is the primary consumer — it feeds forecasted volatility into:
-  1. MetaModel's Monte Carlo edge estimator (GBM drift)
-  2. RL ExecutionEnv observation vector (garch_vol_forecast feature)
-  3. Risk engine's adaptive SL/TP sizing
-"""
 import numpy as np
-from typing import List
-
-
-class GARCH11:
-    """
-    GARCH(1,1) model for intra-session volatility forecasting.
-
-    σ²_t = ω + α * r²_{t-1} + β * σ²_{t-1}
-
-    Typical CFD parameters (pre-calibrated defaults):
-      omega=1e-6, alpha=0.1, beta=0.85
-
-    Call `.forecast(last_return)` once per new bar to get the next-bar
-    volatility estimate.  Feed this value directly to GBM.sigma.
-    """
-    def __init__(self, omega: float = 1e-6, alpha: float = 0.1, beta: float = 0.85):
-        self.omega = omega
-        self.alpha = alpha
-        self.beta = beta
-        self._last_vol: float = 0.001  # sensible starting value (~0.1% daily vol)
-
-    def forecast(self, last_return: float) -> float:
-        """
-        Update and return next-bar volatility estimate.
-
-        Args:
-            last_return: Most recent log-return (e.g. np.log(close_t / close_{t-1})).
-
-        Returns:
-            Predicted volatility σ_t (same units as last_return).
-        """
-        next_vol_sq = (
-            self.omega
-            + self.alpha * (last_return ** 2)
-            + self.beta * (self._last_vol ** 2)
-        )
-        self._last_vol = float(np.sqrt(max(next_vol_sq, 1e-12)))
-        return self._last_vol
-
-    @property
-    def last_vol(self) -> float:
-        """Returns the most recently forecasted volatility without updating."""
-        return self._last_vol
-
+from typing import List, Tuple
 
 class FourierCycleDetector:
     """
-    Extracts dominant session-cycle frequencies from return series via FFT.
-
-    Use this to detect recurring cycle lengths (e.g. London open at 8h,
-    NY open at 14h) in the price data to improve regime classification.
+    Extracts dominant session-cycle frequencies from returns.
     """
     @staticmethod
     def detect_cycles(data: np.ndarray, top_k: int = 3) -> List[float]:
-        """
-        Returns the top-k dominant frequencies (as cycles-per-bar).
-
-        Args:
-            data: 1-D array of returns or prices.
-            top_k: How many dominant frequencies to return.
-
-        Returns:
-            List of frequencies in cycles-per-bar (convert to period via 1/f).
-        """
         fft_values = np.fft.fft(data)
         frequencies = np.fft.fftfreq(len(data))
+        
+        # Power spectrum
+        power = np.abs(fft_values)**2
+        indices = np.argsort(power[frequencies > 0])[::-1]
+        
+        return frequencies[frequencies > 0][indices[:top_k]].tolist()
 
-        # Power spectrum on positive frequencies only
-        pos_mask = frequencies > 0
-        power = np.abs(fft_values) ** 2
-        indices = np.argsort(power[pos_mask])[::-1]
-        top_freqs = frequencies[pos_mask][indices[:top_k]]
+class GARCH11:
+    """
+    Intra-session volatility forecasting: sigma^2_t = omega + alpha*r^2_{t-1} + beta*sigma^2_{t-1}
+    """
+    def __init__(self, omega: float, alpha: float, beta: float):
+        self.omega = omega
+        self.alpha = alpha
+        self.beta = beta
+        self.last_vol = 1.0 # Initial guess
 
-        return top_freqs.tolist()
-
+    def forecast(self, last_return: float) -> float:
+        next_vol_sq = self.omega + self.alpha * (last_return**2) + self.beta * (self.last_vol**2)
+        self.last_vol = np.sqrt(next_vol_sq)
+        return self.last_vol
 
 class ARIMA:
     """
-    Simplified ARIMA(p, 0, q) rolling forecast for price-change prediction.
-
-    Not used in the critical path — available for experimental
-    signal overlays on the SMC scenario engine.
+    Rolling forecasts for price movements (p,d,q simplified).
     """
     def __init__(self, ar_coeffs: np.ndarray, ma_coeffs: np.ndarray):
-        self.ar = np.asarray(ar_coeffs, dtype=float)
-        self.ma = np.asarray(ma_coeffs, dtype=float)
+        self.ar = ar_coeffs
+        self.ma = ma_coeffs
 
     def predict(self, history: np.ndarray, errors: np.ndarray) -> float:
-        ar_val = float(np.sum(history[-len(self.ar):][::-1] * self.ar))
-        ma_val = float(np.sum(errors[-len(self.ma):][::-1] * self.ma))
+        # AR part
+        ar_val = np.sum(history[-len(self.ar):][::-1] * self.ar)
+        # MA part
+        ma_val = np.sum(errors[-len(self.ma):][::-1] * self.ma)
         return ar_val + ma_val
+
+class HurstExponent:
+    """
+    Calculates the Hurst Exponent to determine if a time series is:
+    H < 0.5: Mean Reverting (Anti-persistent)
+    H = 0.5: Random Walk (Brownian Motion)
+    H > 0.5: Trending (Persistent)
+    """
+    @staticmethod
+    def calculate(ts: np.ndarray, min_window: int = 8) -> float:
+        """
+        Simplified Rescaled Range (R/S) analysis.
+        """
+        if len(ts) < min_window * 2: return 0.5
+        
+        # Log returns
+        lts = np.log(ts[1:] / ts[:-1])
+        N = len(lts)
+        
+        # Calculate multiple window sizes
+        max_k = int(np.floor(np.log2(N)))
+        R_S_dict = []
+        
+        for k in range(min_window, N // 2, 8):
+            # Divide into chunks of size k
+            n_chunks = N // k
+            rs_values = []
+            for i in range(n_chunks):
+                chunk = lts[i*k : (i+1)*k]
+                # Mean centered
+                mean_centered = chunk - np.mean(chunk)
+                # Cumulative sum
+                cum_sum = np.cumsum(mean_centered)
+                # Range
+                R = np.max(cum_sum) - np.min(cum_sum)
+                # Std
+                S = np.std(chunk)
+                if S > 0:
+                    rs_values.append(R / S)
+            
+            if rs_values:
+                R_S_dict.append((np.log(k), np.log(np.mean(rs_values))))
+        
+        if len(R_S_dict) < 2: return 0.5
+        
+        # Fit line to log(k) and log(R/S)
+        x = np.array([pt[0] for pt in R_S_dict])
+        y = np.array([pt[1] for pt in R_S_dict])
+        
+        # Simple slope calculation
+        H = np.polyfit(x, y, 1)[0]
+        return float(H)

@@ -1,278 +1,213 @@
-"""
-Regime Engine: Multi-layer market state classifier.
-
-Architecture (three complementary layers):
-  Layer 1 — Technical heuristics  : SMA/ATR/BB/RSI-based fast classification
-  Layer 2 — Kalman + Hurst        : quantitative momentum and persistence check
-  Layer 3 — HMM (4-state Viterbi) : probabilistic state-sequence validation
-
-The final `classify()` output is a `RegimeType` used as the gating signal
-for the ScenarioEngine: only regime-appropriate SMC setups are allowed to fire.
-
-Signal pause gate:
-  If `BayesianUpdater.p_regime_change(current_state) > 0.70`, signal
-  generation is paused for the next 3 bars to avoid trading a structural flip.
-"""
 import numpy as np
-import pandas as pd
-from typing import List, Optional, Tuple
-from collections import deque
+from datetime import datetime
+from typing import Dict, List, Optional
+from src.core.types.strategy import RegimeType
+from src.features.technical_engine import TechnicalFeatureEngine
+from src.core.types.trading import Candle, RegimeState
 
-from src.data.contracts import Candle, RegimeType
-from src.indicators.trend_filter import TrendModule
-from src.core.math_engine.markov_bayesian import HiddenMarkovModel, BayesianUpdater
+from src.regime.health import TrendHealthEngine
+from src.regime.persistence import TrendPersistenceEngine
 
+from src.core.contracts.instrument_spec import InstrumentSpec
+from src.core.contracts.instrument_registry import InstrumentRegistry
 
 class RegimeEngine:
     """
-    Classifies market state using three complementary layers:
-      1. Technical indicators (fast, deterministic)
-      2. Kalman Filter + Hurst (quantitative momentum / persistence)
-      3. Hidden Markov Model  (probabilistic regime validation)
-
-    Integration:
-      - BacktestEngine calls `classify(candles)` once per primary-TF bar.
-      - Result is passed as `regime_type` to `ScenarioEngine.evaluate()`.
-      - HMM state transition probability feeds the signal-pause gate.
-
-    Args:
-        window         : Minimum candle history required (default 50).
-        hmm_lookback   : Rolling window fed to HMM decoder (default 100).
-        hmm_n_states   : Number of HMM hidden states (default 4).
-        pause_threshold: Regime-change probability that triggers signal pause.
+    Advanced market state classifier that detects regimes and transitions.
+    Uses technical features and structural context to solve lag issues.
     """
-    def __init__(
-        self,
-        window: int = 50,
-        hmm_lookback: int = 100,
-        hmm_n_states: int = 4,
-        pause_threshold: float = 0.70,
-    ):
-        self.window          = window
-        self.hmm_lookback    = hmm_lookback
-        self.pause_threshold = pause_threshold
+    _cache = {}
 
-        self._trend_module   = TrendModule()
-        self._hmm            = HiddenMarkovModel(n_states=hmm_n_states)
-        self._updater        = BayesianUpdater(n_states=hmm_n_states)
+    def __init__(self, window: int = 200):
+        self.window = window
+        self.last_regime: Optional[RegimeType] = None
+        self.regime_history: List[RegimeType] = []
+        self.health_engine = TrendHealthEngine()
 
-        # Rolling return buffer for HMM
-        self._return_buffer: deque = deque(maxlen=hmm_lookback)
-        self._last_close: Optional[float] = None
+    def classify(self, candles: List[Candle], symbol: str) -> RegimeState:
+        spec = InstrumentRegistry.get_spec(symbol)
+        if len(candles) < 50:
+            return self._default_state(symbol)
 
-        # Signal-pause counter
-        self._pause_bars_remaining: int = 0
+        # Check Cache to prevent redundant MTF calculations on the same historical candles
+        cache_key = (symbol, len(candles), candles[-1].ts)
+        if cache_key in RegimeEngine._cache:
+            return RegimeEngine._cache[cache_key]
 
-        # Track current HMM state for BayesianUpdater
-        self._current_hmm_state: int = 0
+        features = TechnicalFeatureEngine.get_candle_features(candles, symbol, include_regime=False)
+        behavior = spec.behavior
+        
+        # Current values
+        curr_price = features["close"][-1]
+        curr_atr = features["atr"][-1]
+        hist_atr_mean = np.mean(features["atr"][-20:])
+        curr_rsi = features["rsi"][-1]
+        curr_adx = features["adx"][-1]
+        curr_vol = features["realized_vol"][-1]
+        bb_width = features["bb_width"][-1]
+        bb_squeeze = features["bb_squeeze"][-1]
+        sma_20_slope = features["sma_20_slope"][-1]
+        hurst = features.get("hurst", [0.5])[-1]
+        
+        # 1. Base Logic Flags (ADAPTED BY INSTRUMENT)
+        # Some instruments are naturally more volatile: adjust 'high vol' threshold
+        vol_mult = 2.0 * (1.0 + (behavior.volatility_regime_avg - 0.2))
+        is_high_vol = curr_atr > hist_atr_mean * vol_mult
+        
+        # Trend threshold depends on persistence
+        trend_threshold = 25.0 * (1.0 - (behavior.trend_persistence - 0.5) * 0.4)
+        is_trending_adx = curr_adx > trend_threshold
+        
+        rel_vol = features["rel_vol"][-1]
+        breakout_dist_upper = features["breakout_dist_upper"][-1]
+        breakout_dist_lower = features["breakout_dist_lower"][-1]
+        
+        # 2. Detect Regimes & Lifecycle Stages
+        probabilities = {r.value: 0.0 for r in RegimeType}
+        regime = RegimeType.RANGE # Default
+        stage = 0 
+        
+        # Determine core direction
+        is_up = sma_20_slope > 0
+        direction = 1 if is_up else -1 if sma_20_slope < 0 else 0
+        
+        # Live Health Monitoring (needed for classification)
+        health_metrics = self.health_engine.evaluate_health(candles, "trend", direction, symbol=symbol)
+        health = health_metrics["health_score"]
+        exhaustion = health_metrics["exhaustion_risk"]
+        overextension = health_metrics["overextension"]
+        persistence = health_metrics["persistence"]
+        
+        # TRANSITION LOGIC & REGIME DETECTION
+        
+        # A. VOLATILE UNSTABLE / EXTREME GAP
+        if is_high_vol and curr_adx < 20:
+             regime = RegimeType.VOLATILE_UNSTABLE
+             stage = 0
+        elif abs(features["gap_size"][-1]) > (0.01 * behavior.news_sensitivity):
+             regime = RegimeType.GAP_DRIVEN
+             stage = 0
 
-    # ─────────────────────────────────────────────────────────────────────────
-    # Public API
-    # ─────────────────────────────────────────────────────────────────────────
+        # B. TREND LIFECYCLE (Priority Detection)
+        elif is_trending_adx or health > 0.4:
+            if exhaustion > 0.8:
+                regime = RegimeType.EXHAUSTION_RISK
+                stage = 6
+            elif health_metrics["acceleration"] < -0.0001 and curr_adx > 40:
+                regime = RegimeType.REVERSAL_RISK
+                stage = 7
+            elif health_metrics["is_continuation"] > 0 and persistence > 0.7:
+                regime = RegimeType.MID_TREND if health > 0.7 else RegimeType.CONFIRMED_TREND
+                stage = 3
+            elif curr_adx < 25 and health > 0.5:
+                regime = RegimeType.EARLY_TREND
+                stage = 1
+            elif (is_up and curr_price < features["ema_20"][-1]) or (not is_up and curr_price > features["ema_20"][-1]):
+                if health > 0.6: 
+                    regime = RegimeType.CONTINUATION_READY
+                    stage = 4
+                else:
+                    regime = RegimeType.PULLBACK_IN_TREND
+                    stage = 4
+            elif overextension > 2.5:
+                regime = RegimeType.LATE_TREND
+                stage = 5
+            else:
+                regime = RegimeType.TREND_UP if is_up else RegimeType.TREND_DOWN
+                stage = 2
 
-    def classify(self, candles: List[Candle]) -> Tuple[RegimeType, bool]:
-        """
-        Classify the current market regime from a list of candles.
+        # C. BREAKOUT LIFECYCLE
+        elif (breakout_dist_upper > 0 or breakout_dist_lower < 0) and rel_vol > 1.2:
+            if rel_vol > 2.0 or abs(features["returns"][-1]) > curr_atr / curr_price:
+                regime = RegimeType.BREAKOUT_ACTIVE
+                stage = 1
+            else:
+                regime = RegimeType.POST_BREAKOUT_CONTINUATION
+                stage = 2
 
-        Args:
-            candles: Full history up to and including the current bar.
+        # D. PRE_TREND / COMPRESSION
+        elif bb_squeeze > 0.5 or bb_width < np.percentile(features["bb_width"][-100:], 25):
+            regime = RegimeType.PRE_TREND_COMPRESSION
+            stage = 0
+        
+        # E. RANGE & MEAN REVERSION LIFECYCLE
+        else:
+            # Adjust range definition by mean reversion propensity
+            range_hurst_cutoff = 0.55 + (behavior.mean_reversion_propensity - 0.5) * 0.2
+            is_range_context = curr_adx < trend_threshold and hurst < range_hurst_cutoff
+            zscore = features["zscore"][-1]
+            
+            # Boundary Proximity
+            at_high = breakout_dist_upper < 0.15 and breakout_dist_upper > -0.05
+            at_low = breakout_dist_lower > -0.15 and breakout_dist_lower < 0.05
+            
+            if is_range_context:
+                mr_threshold = 2.2 - (behavior.mean_reversion_propensity - 0.5) * 0.5
+                if (curr_rsi > 70 or curr_rsi < 30 or abs(zscore) > mr_threshold):
+                    regime = RegimeType.MEAN_REVERSION_SETUP
+                    stage = 1
+                elif at_high:
+                    regime = RegimeType.RANGE_HIGH_TOUCH
+                    stage = 2
+                elif at_low:
+                    regime = RegimeType.RANGE_LOW_TOUCH
+                    stage = 2
+                elif hurst < 0.4 and bb_width < np.mean(features["bb_width"][-50:]):
+                    regime = RegimeType.RANGE_ESTABLISHED
+                    stage = 1
+                elif bb_squeeze > 0.4:
+                    regime = RegimeType.PRE_TREND_COMPRESSION
+                    stage = 0
+                else:
+                    regime = RegimeType.RANGE_FORMING
+                    stage = 0
+            elif abs(zscore) > 2.5 and hurst < 0.45:
+                regime = RegimeType.MEAN_REVERTING
+                stage = 2
+            else:
+                regime = RegimeType.RANGE
+                stage = 0
+        
+        probabilities[regime.value] = 1.0 # Simplified for now
 
-        Returns:
-            Tuple of (RegimeType, signal_allowed).
-            signal_allowed = False when the regime-change gate is active.
-        """
-        if len(candles) < self.window:
-            return RegimeType.VOLATILE_UNSTABLE, False
+        self.last_regime = regime
+        self.regime_history.append(regime)
+        if len(self.regime_history) > 100: self.regime_history.pop(0)
+        
+        # Phase 9: Persistence Analysis
+        hurst = health_metrics["hurst"]
+        
+        state = RegimeState(
+            symbol=symbol,
+            regime_type=regime.value,
+            lifecycle_stage=stage,
+            probabilities=probabilities,
+            volatility=curr_vol,
+            trend_strength=curr_adx,
+            direction=direction,
+            health_score=health,
+            hurst=hurst,
+            persistence=persistence,
+            candle_quality=health_metrics["candle_quality"],
+            acceleration=health_metrics["acceleration"],
+            overextension=overextension,
+            exhaustion_risk=exhaustion,
+            instrument_adjustment=behavior.trend_persistence, # New field
+            timestamp=candles[-1].ts
+        )
+        
+        # Store in cache
+        RegimeEngine._cache[cache_key] = state
+        return state
 
-        # ── Layer 1: Technical heuristics ────────────────────────────────────
-        tech_regime = self._classify_technical(candles)
-
-        # ── Layer 2: Kalman + Hurst cross-validation ─────────────────────────
-        closes      = [c.close for c in candles]
-        symbol      = candles[-1].symbol
-        trend_state = self._trend_module.get_trend_state(symbol, candles[-1].close, closes)
-
-        tech_regime = self._kalman_hurst_crosscheck(tech_regime, trend_state)
-
-        # ── Layer 3: HMM — regime transition probability ─────────────────────
-        signal_allowed = self._update_hmm(candles[-1].close)
-
-        # Decrement pause counter
-        if self._pause_bars_remaining > 0:
-            self._pause_bars_remaining -= 1
-            signal_allowed = False
-
-        return tech_regime, signal_allowed
-
-    def get_trend_features(self, symbol: str, candles: List[Candle]) -> dict:
-        """
-        Return Kalman and Hurst features for the feature extractor.
-        Call once per bar AFTER classify().
-        """
-        closes = [c.close for c in candles]
-        return self._trend_module.get_trend_state(symbol, candles[-1].close, closes)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Layer 1: Technical heuristics
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def _classify_technical(self, candles: List[Candle]) -> RegimeType:
-        closes = np.array([c.close for c in candles])
-        highs  = np.array([c.high  for c in candles])
-        lows   = np.array([c.low   for c in candles])
-
-        sma_20 = self._sma(closes, 20)
-        sma_50 = self._sma(closes, 50)
-        atr    = self._atr(highs, lows, closes, 14)
-        rsi    = self._rsi(closes, 14)
-        bb     = self._bollinger(closes, 20, 2.0)
-
-        curr = closes[-1]
-        prev = closes[-2]
-
-        is_trending_bull = curr > sma_20[-1] > sma_50[-1]
-        is_trending_bear = curr < sma_20[-1] < sma_50[-1]
-
-        # Volatility shock → VOLATILE_UNSTABLE (highest priority)
-        if len(atr) >= 20 and atr[-1] > np.nanmean(atr[-20:]) * 3:
-            return RegimeType.VOLATILE_UNSTABLE
-
-        # Breakout: volatility expansion + price at extreme
-        if len(atr) >= 10:
-            vol_expansion = atr[-1] > np.nanmean(atr[-10:]) * 1.5
-            at_high = curr >= np.max(closes[-self.window:-1])
-            at_low  = curr <= np.min(closes[-self.window:-1])
-            if vol_expansion and (at_high or at_low):
-                return RegimeType.BREAKOUT
-
-        # Pullback in trend
-        if is_trending_bull and prev > curr and curr <= sma_20[-1] * 1.01:
-            return RegimeType.PULLBACK
-        if is_trending_bear and prev < curr and curr >= sma_20[-1] * 0.99:
-            return RegimeType.PULLBACK
-
-        # Compressed range (Bollinger squeeze)
-        bb_width = (bb["upper"][-1] - bb["lower"][-1]) / max(sma_20[-1], 1e-8)
-        if bb_width < 0.02:
-            return RegimeType.RANGING
-
-        # Weak ADX proxy: RSI divergence from 50
-        adx_proxy = abs(rsi[-1] - 50) if not np.isnan(rsi[-1]) else 25
-        if adx_proxy < 10:
-            return RegimeType.MEAN_REVERSION
-
-        if is_trending_bull:
-            return RegimeType.TRENDING_BULL
-        if is_trending_bear:
-            return RegimeType.TRENDING_BEAR
-
-        return RegimeType.MEAN_REVERSION   # Default fallback
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Layer 2: Kalman + Hurst cross-validation
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def _kalman_hurst_crosscheck(
-        self,
-        tech_regime: RegimeType,
-        trend_state: dict,
-    ) -> RegimeType:
-        """
-        Override tech_regime when Kalman/Hurst signal conflicts strongly.
-
-        Rules:
-          - If Hurst < 0.45 and tech says TRENDING → override to MEAN_REVERSION
-            (price is not actually persistent, even if SMA says otherwise)
-          - If Hurst > 0.60 and tech says RANGING → override to PULLBACK
-            (volatility is compressed but the series is directional)
-          - If acceleration is decelerating sharply (< -strength * 0.5) and
-            tech says TRENDING → override to PULLBACK
-        """
-        hurst        = trend_state["hurst"]
-        acceleration = trend_state["acceleration"]
-        strength     = trend_state["strength"]
-
-        if tech_regime in (RegimeType.TRENDING_BULL, RegimeType.TRENDING_BEAR):
-            if hurst < 0.45:
-                return RegimeType.MEAN_REVERSION
-            if strength > 1e-4 and acceleration < -strength * 0.5:
-                return RegimeType.PULLBACK
-
-        if tech_regime == RegimeType.RANGING and hurst > 0.60:
-            return RegimeType.PULLBACK
-
-        return tech_regime
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Layer 3: HMM regime-change gate
-    # ─────────────────────────────────────────────────────────────────────────
-
-    def _update_hmm(self, close: float) -> bool:
-        """
-        Feed new return into HMM buffer, decode current state,
-        and check if a regime change is imminent.
-
-        Returns:
-            True  → signals allowed.
-            False → regime-change pause triggered (3 bars).
-        """
-        if self._last_close is not None and self._last_close > 0:
-            log_return = np.log(close / self._last_close)
-            self._return_buffer.append(log_return)
-
-        self._last_close = close
-
-        if len(self._return_buffer) < 20:
-            return True   # Not enough history for HMM, allow signals
-
-        obs = np.array(self._return_buffer)
-        path = self._hmm.decode(obs)
-        new_state = int(path[-1])
-
-        # Update Bayesian posterior
-        posterior = self._updater.update(new_state)
-        p_change  = self._updater.p_regime_change(new_state)
-
-        if p_change > self.pause_threshold and new_state != self._current_hmm_state:
-            self._pause_bars_remaining = 3
-            self._current_hmm_state = new_state
-            return False
-
-        self._current_hmm_state = new_state
-        return True
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Indicator helpers (self-contained to avoid circular imports)
-    # ─────────────────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _sma(prices: np.ndarray, w: int) -> np.ndarray:
-        return pd.Series(prices).rolling(window=w, min_periods=1).mean().values
-
-    @staticmethod
-    def _rsi(prices: np.ndarray, w: int = 14) -> np.ndarray:
-        delta = pd.Series(prices).diff()
-        gain  = delta.where(delta > 0, 0.0).rolling(w, min_periods=1).mean()
-        loss  = (-delta.where(delta < 0, 0.0)).rolling(w, min_periods=1).mean()
-        rs    = gain / loss.replace(0, np.nan)
-        return (100 - (100 / (1 + rs))).values
-
-    @staticmethod
-    def _atr(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, w: int = 14) -> np.ndarray:
-        tr1 = highs - lows
-        tr2 = np.abs(highs - np.roll(closes, 1))
-        tr3 = np.abs(lows  - np.roll(closes, 1))
-        tr  = np.maximum(tr1, np.maximum(tr2, tr3))
-        tr[0] = tr1[0]  # Avoid roll artefact at index 0
-        return pd.Series(tr).rolling(window=w, min_periods=1).mean().values
-
-    @staticmethod
-    def _bollinger(prices: np.ndarray, w: int = 20, num_std: float = 2.0) -> dict:
-        s   = pd.Series(prices)
-        sma = s.rolling(window=w, min_periods=1).mean()
-        std = s.rolling(window=w, min_periods=1).std().fillna(0)
-        return {
-            "upper": (sma + num_std * std).values,
-            "lower": (sma - num_std * std).values,
-            "mid":   sma.values,
-        }
+    def _default_state(self, symbol: str) -> RegimeState:
+        return RegimeState(
+            symbol=symbol,
+            regime_type=RegimeType.RANGE.value,
+            lifecycle_stage=0,
+            probabilities={r.value: 0.1 for r in RegimeType},
+            volatility=0.0,
+            trend_strength=0.0,
+            direction=0,
+            timestamp=datetime.utcnow()
+        )

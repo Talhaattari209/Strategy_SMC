@@ -7,6 +7,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.backtest.engine import BacktestEngine
 from src.data.contracts import Timeframe
+from src.core.contracts.spec import InstrumentSpec, AssetClass
 
 def main():
     print("Initializing Ruggedized SMC Strategy Engine...")
@@ -20,8 +21,26 @@ def main():
     start_date = datetime.now() - timedelta(days=30)
     end_date = datetime.now()
     
+    btc_spec = InstrumentSpec(
+        symbol="BTC-USD",
+        asset_class=AssetClass.CRYPTO,
+        venue="Binance",
+        tick_size=0.01,
+        point_value=1.0,
+        contract_size=1.0,
+        min_lot=0.001,
+        lot_step=0.001,
+        base_currency="USD",
+        leverage_max=100.0,
+        commission_per_lot=0.0,
+        spread_base=1.0,
+        swap_long=0.0,
+        swap_short=0.0,
+        trading_hours={"mon": ["00:00-23:59"], "tue": ["00:00-23:59"], "wed": ["00:00-23:59"], "thu": ["00:00-23:59"], "fri": ["00:00-23:59"], "sat": ["00:00-23:59"], "sun": ["00:00-23:59"]}
+    )
+    
     print(f"Starting backtest for BTC from {start_date.date()} to {end_date.date()}...")
-    engine.run_with_yahoo(symbol="BTC-USD", timeframe=Timeframe.H1, start=start_date, end=end_date)
+    engine.run_with_yahoo(symbol="BTC-USD", timeframe=Timeframe.H1, spec=btc_spec, start=start_date, end=end_date)
     
     # 3. Summary of results
     print("\n" + "="*30)

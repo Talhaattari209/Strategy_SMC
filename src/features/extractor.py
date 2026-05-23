@@ -15,7 +15,7 @@ class FeatureExtractor:
     """
     def __init__(self):
         self.trend_module = TrendModule()
-        self.garch = GARCH11()
+        self.garch = GARCH11(omega=0.000001, alpha=0.1, beta=0.8)
         self.contract_manager = ContractManager()
         
         # Scenario encoder mapping

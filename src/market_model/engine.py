@@ -18,6 +18,7 @@ class MarketModel:
         self.equilibrium: float = 0.0
         self.premium_zone: float = 0.0
         self.discount_zone: float = 0.0
+        self.bos_strength: float = 0.0
 
     def update(self, candle: Candle):
         """Update the market model with a new candle."""
@@ -38,7 +39,7 @@ class MarketModel:
         
         is_impulse = body_size > avg_body * 1.5
         move_type = "impulse" if is_impulse else "corrective"
-        # Store or log move classification
+        self.bos_strength = min(1.0, body_size / (avg_body * 2.0 + 1e-9))
         pass
 
         # 2. Fractal detection (3-bar) for Swing Points
@@ -78,10 +79,28 @@ class MarketModel:
 
     def _current_bias(self) -> int:
         """Determine current structural bias (1 for bullish, -1 for bearish)."""
-        # Logic to determine bias based on previous BOS/CHoCH
+        if not self.structure_points:
+            return 0
+            
+        # Look for the last BOS or CHoCH
         for pt in reversed(self.structure_points):
-            if pt.type in ["BOS", "CHoCH"]:
-                return 1 if "Bullish" in pt.type or pt.price > self.structure_points[-2].price else -1 # Simplified
+            if pt.type == "BOS":
+                # BOS follows the trend
+                prev_pts = [p for p in self.structure_points if p.timestamp < pt.timestamp]
+                if prev_pts:
+                    return 1 if pt.price > prev_pts[-1].price else -1
+            elif pt.type == "CHoCH":
+                # CHoCH reverses the trend
+                prev_pts = [p for p in self.structure_points if p.timestamp < pt.timestamp]
+                if prev_pts:
+                    return 1 if pt.price > prev_pts[-1].price else -1
+                    
+        # Fallback to last swing point relation if no BOS yet
+        sh = [p for p in self.structure_points if p.type == "SH"]
+        sl = [p for p in self.structure_points if p.type == "SL"]
+        if sh and sl:
+            return 1 if sh[-1].timestamp > sl[-1].timestamp else -1
+            
         return 0
 
     def _detect_liquidity(self):
@@ -102,6 +121,18 @@ class MarketModel:
                     upper_bound=max(curr.high, p.price),
                     lower_bound=min(curr.high, p.price)
                 ))
+
+        # 2. Check for Sweeps
+        for lp in self.liquidity_pools:
+            if not lp.is_swept:
+                if lp.type in ["EQH", "PDH", "SESSION_HIGH", "INDUCEMENT"]:
+                    if curr.high > lp.upper_bound:
+                        lp.is_swept = True
+                        lp.swept_at = curr.timestamp
+                elif lp.type in ["EQL", "PDL", "SESSION_LOW"]:
+                    if curr.low < lp.lower_bound:
+                        lp.is_swept = True
+                        lp.swept_at = curr.timestamp
 
         # 2. Session Highs / Lows
         self._update_session_liquidity(curr)

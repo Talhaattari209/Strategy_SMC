@@ -28,7 +28,34 @@ class RegimeType(str, Enum):
     RANGING = "ranging"
     MEAN_REVERSION = "mean_reversion"
     VOLATILE_UNSTABLE = "volatile_unstable"
+    # New detailed regimes
+    PRE_BREAKOUT = "pre_breakout"
+    BREAKOUT_IGNITION = "breakout_ignition"
+    BREAKOUT_EXPANSION = "breakout_expansion"
+    TREND_HEALTHY = "trend_healthy"
+    TREND_MATURE = "trend_mature"
+    TREND_EXHAUSTION = "trend_exhaustion"
+    RANGE_BALANCED = "range_balanced"
+    RANGE_UNSTABLE = "range_unstable"
+    MEAN_REVERSION_ACTIVE = "mean_reversion_active"
+    LIQUIDITY_SWEEP = "liquidity_sweep"
+    VOLATILITY_COMPRESSION = "volatility_compression"
+    VOLATILITY_EXPANSION = "volatility_expansion"
+    PANIC_VOLATILITY = "panic_volatility"
 
+
+class StrategyPhase(str, Enum):
+    ANALYSIS = "analysis"
+    PLANNING = "planning"
+    SETUP_DETECTED = "setup_detected"
+    ENTRY_TRIGGERED = "entry_triggered"
+    POSITION_OPEN = "position_open"
+    TRAILING = "trailing"
+    EXHAUSTION = "exhaustion"
+    FAILURE = "failure"
+    CLOSED = "closed"
+    INVALIDATED = "invalidated"
+    CONTINUATION = "continuation"
 
 class StrategyFamily(str, Enum):
     """
@@ -45,6 +72,41 @@ class StrategyFamily(str, Enum):
     SMC_CONTINUATION = "smc_continuation"
     SMC_MEAN_REVERSION = "smc_mean_reversion"
     SMC_HTF_CONFLUENCE = "smc_htf_confluence"
+    # New strategy families
+    TREND = "trend"
+    BREAKOUT = "breakout"
+    MEAN_REVERSION = "mean_reversion"
+    RANGE = "range"
+
+@dataclass
+class SMCContext:
+    structure_bias: int           # 1=bullish, -1=bearish, 0=neutral
+    liquidity_state: str          # "EQH_above" | "EQL_below" | "swept" | "neutral"
+    inducement_detected: bool
+    bos_strength: float           # 0-1
+    choch_probability: float      # 0-1
+    sweep_probability: float      # 0-1
+    structural_phase: str         # "expansion" | "retracement" | "range" | "reversal"
+    active_zones: List[Any]       # List[Zone]
+    premium_discount_bias: int    # 1=discount, -1=premium
+
+@dataclass
+class RegimeHealth:
+    regime_type: str
+    lifecycle_stage: int          # 0-7
+    confidence: float
+    transition_probability: float
+    momentum_phase: str           # "acceleration" | "deceleration" | "stable"
+    exhaustion_score: float       # 0.0 - 1.0
+    breakout_probability: float
+    mean_reversion_probability: float
+    range_stability_score: float
+    health_score: float
+    acceleration: float           # 2nd derivative of trend strength
+    overextension: float
+    hurst: float
+    signal_allowed: bool          # HMM gate from existing engine
+    volatility_state: str         # "healthy_expansion" | "compression" | "chaotic" | "shock"
 
 
 # ── Phase-1 additions: Execution contract types ────────────────────────────────
