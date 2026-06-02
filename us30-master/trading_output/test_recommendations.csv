@@ -1,0 +1,2 @@
+signal_id,timestamp,action,symbol,current_price,target_price,stop_loss,take_profit,position_size_pct,position_size_shares,confidence_score,risk_reward_ratio,expected_return_pct,max_risk_pct,time_horizon_days,entry_reason
+US30_20251101_233754,2025-11-01T23:37:54.221724,BUY,US30,35000.0,39571.66074616234,33149.83955490011,39571.66074616234,10.0,0,1.0,2.4709536722992214,13.061887846178122,1.6198082700629144,30,High confidence neural network prediction; Strong expected return potential; Favorable risk-reward ratio; Strong technical confirmation

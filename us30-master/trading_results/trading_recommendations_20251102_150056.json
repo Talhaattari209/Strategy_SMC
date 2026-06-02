@@ -1,0 +1,41 @@
+[
+  {
+    "signal_id": "US30_20251102_150056",
+    "timestamp": "2025-11-02T15:00:56.170257",
+    "action": "BUY",
+    "symbol": "US30",
+    "current_price": 1.5886312706820789,
+    "target_price": 1.6362902088025413,
+    "stop_loss": 1.5568586452684372,
+    "take_profit": 1.6204038960957206,
+    "position_size_pct": 5.0,
+    "position_size_shares": 3147,
+    "confidence_score": 0.6,
+    "risk_reward_ratio": 2.0,
+    "expected_return_pct": 3.0,
+    "max_risk_pct": 1.5,
+    "time_horizon_days": 30,
+    "entry_reason": "Positive expected return",
+    "technical_confirmation": {},
+    "risk_metrics": {
+      "var_95_daily": -534.637313614253,
+      "expected_shortfall": -1383.804478631249,
+      "beta": -0.1568725092091773,
+      "volatility_30d": 0.5051883735856992,
+      "correlation_spy": -0.1098107564464241,
+      "max_loss_scenario": -500.0
+    },
+    "price_targets": [],
+    "execution_instructions": {
+      "order_type": "Market Buy Order",
+      "quantity": "3,147 shares",
+      "stop_loss_order": "Stop Loss at $1.56",
+      "take_profit_order": "Limit Sell at $1.62",
+      "timing": "Execute at market open or during high volume periods"
+    },
+    "alerts": [
+      "HIGH VOLATILITY: 30-day volatility above 40%",
+      "MODERATE CONFIDENCE: Signal confidence below 70%"
+    ]
+  }
+]

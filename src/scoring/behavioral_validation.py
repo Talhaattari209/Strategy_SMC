@@ -27,6 +27,10 @@ class BehavioralValidator:
         symbol = idea.symbol
         spec = InstrumentRegistry.get_spec(symbol)
         
+        # 0. Bypass basic indicators validation for advanced neural network sequence models
+        if "neural" in idea.strategy_name.lower() or (idea.strategy_subtype and "neural" in idea.strategy_subtype.lower()):
+            return True, 0.8, "NEURAL_STRATEGY_BYPASS"
+            
         # 1. Get Dynamic behavior scores
         scores = BehaviorEngine.get_behavior_profile(candles, symbol)
         

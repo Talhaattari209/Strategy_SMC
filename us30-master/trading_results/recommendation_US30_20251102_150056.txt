@@ -1,0 +1,40 @@
+
+============================================================
+TRADING RECOMMENDATION - US30
+============================================================
+Signal ID: US30_20251102_150056
+Generated: 2025-11-02 15:00:56
+
+🎯 ACTION: BUY
+💰 Current Price: $1.59
+🎯 Target Price: $1.64
+📈 Expected Return: 3.0%
+⭐ Confidence: 60.0%
+
+📊 POSITION SIZING:
+   Portfolio Allocation: 5.0%
+   Position Value: $4,999
+   Number of Shares: 3,147
+
+⚠️  RISK MANAGEMENT:
+   Stop Loss: $1.56
+   Take Profit: $1.62
+   Risk/Reward Ratio: 2.0:1
+   Maximum Risk: 1.5%
+   Time Horizon: 30 days
+
+📋 EXECUTION INSTRUCTIONS:
+   Order Type: Market Buy Order
+   Quantity: 3,147 shares
+   Stop Loss Order: Stop Loss at $1.56
+   Take Profit Order: Limit Sell at $1.62
+   Timing: Execute at market open or during high volume periods
+
+🚨 ALERTS:
+   ⚠️  HIGH VOLATILITY: 30-day volatility above 40%
+   ⚠️  MODERATE CONFIDENCE: Signal confidence below 70%
+
+💡 ENTRY REASON:
+   Positive expected return
+
+============================================================

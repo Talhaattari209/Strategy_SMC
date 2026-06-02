@@ -1,0 +1,3 @@
+trade_id,signal_id,symbol,action,entry_time,exit_time,entry_price,exit_price,quantity,realized_pnl,fees,duration_hours,exit_reason,notes
+TRADE_000001,US30_20251101_233754,US30,BUY,2025-11-01T23:37:54.274151,,34974.9643701759,,0,,1.0,,Manual,Integration test execution
+TRADE_000002,US30_20251101_233754,US30,CLOSE,2025-11-01T23:37:54.274151,2025-11-01T23:37:54.274151,34974.9643701759,36387.53086923068,0,-2.0,2.0,1.4563055555555556e-05,Integration test close,Simulated trade closure

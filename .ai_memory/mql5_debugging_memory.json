@@ -1,0 +1,48 @@
+{
+  "project_name": "SMC-LSTM Neural Fusion MQL5 Code Conversion",
+  "last_updated": "2026-06-01T21:05:40",
+  "debugging_entries": [
+    {
+      "phase": 1,
+      "task": "Verify MetaEditor Automation",
+      "status": "PASSED",
+      "issue_discovered": "None. Local search found MetaEditor64.exe in standard Program Files path C:\\Program Files\\MetaTrader 5\\.",
+      "resolution": "Created discovery tool test_metatrader_connection.py, successfully compiled sandbox\\TestCompileEA.mq5 with 0 errors and 0 warnings."
+    },
+    {
+      "phase": 4,
+      "task": "PyTorch to ONNX Export",
+      "status": "PASSED",
+      "issue_discovered": "Unicode CP1252 Terminal encoding crashes when printing emojis or LaTeX math symbols from internally inside PyTorch.",
+      "resolution": "Added sys.stdout.reconfigure(encoding='utf-8') and sys.stderr.reconfigure(encoding='utf-8') at the top of the main execution block of export_to_onnx.py to safely redirect encoding blocks."
+    },
+    {
+      "phase": 4,
+      "task": "ONNX script compilation",
+      "status": "PASSED",
+      "issue_discovered": "PyTorch 2.10.0 ONNX export backend requires onnxscript package which was missing.",
+      "resolution": "Executed pip install onnxscript directly to enable compatible sequential LSTM graph exports."
+    },
+    {
+      "phase": 5,
+      "task": "MQL5 Header Inclusion",
+      "status": "PASSED",
+      "issue_discovered": "Compiler fails to locate include file <OnnxModelWrapper.mqh> under local relative compilation paths.",
+      "resolution": "Updated Expert Advisor inclusion from system brackets to local quote relative paths: #include \"..\\Include\\OnnxModelWrapper.mqh\"."
+    },
+    {
+      "phase": 6,
+      "task": "Strategy Porting",
+      "status": "PASSED",
+      "issue_discovered": "Compiling SMC_LSTM_Neural_Fusion_EA.mq5 natively.",
+      "resolution": "Successfully generated ex5 binary using tools/mql5_build_system.py, yielding 0 errors and 0 warnings."
+    },
+    {
+      "phase": 7,
+      "task": "Strategy Tester Backtest",
+      "status": "PASSED",
+      "issue_discovered": "JSON print validation failed due to missing json library import inside run_mt5_backtest.py.",
+      "resolution": "Added import json at the top of run_mt5_backtest.py."
+    }
+  ]
+}

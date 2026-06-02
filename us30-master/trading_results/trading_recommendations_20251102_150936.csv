@@ -1,0 +1,2 @@
+signal_id,timestamp,action,symbol,current_price,target_price,stop_loss,take_profit,position_size_pct,position_size_shares,confidence_score,risk_reward_ratio,expected_return_pct,max_risk_pct,time_horizon_days,entry_reason
+US30_20251102_150936,2025-11-02T15:09:36.369074,BUY,US30,47562.87109375,48989.7572265625,46611.613671875,48514.128515625,5.0,0,0.6,2.0,3.0,1.5,30,Positive expected return

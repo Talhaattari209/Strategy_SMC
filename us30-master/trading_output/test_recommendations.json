@@ -1,0 +1,72 @@
+[
+  {
+    "signal_id": "US30_20251101_233754",
+    "timestamp": "2025-11-01T23:37:54.221724",
+    "action": "BUY",
+    "symbol": "US30",
+    "current_price": 35000.0,
+    "target_price": 39571.66074616234,
+    "stop_loss": 33149.83955490011,
+    "take_profit": 39571.66074616234,
+    "position_size_pct": 10.0,
+    "position_size_shares": 0,
+    "confidence_score": 1.0,
+    "risk_reward_ratio": 2.4709536722992214,
+    "expected_return_pct": 13.061887846178122,
+    "max_risk_pct": 1.6198082700629144,
+    "time_horizon_days": 30,
+    "entry_reason": "High confidence neural network prediction; Strong expected return potential; Favorable risk-reward ratio; Strong technical confirmation",
+    "technical_confirmation": {
+      "rsi_bullish": true,
+      "macd_bullish": true,
+      "ma_bullish": true,
+      "volume_confirmation": false
+    },
+    "risk_metrics": {
+      "var_95_daily": -263.25528523605215,
+      "expected_shortfall": -360.9566384763587,
+      "beta": -0.20449510374698682,
+      "volatility_30d": 0.2987057394968541,
+      "correlation_spy": -0.14314657262289077,
+      "max_loss_scenario": -1000.0
+    },
+    "price_targets": [
+      {
+        "days": 7,
+        "price": 37560.75348515679,
+        "probability": 0.010311227558537417,
+        "confidence_lower": 36809.53841545365,
+        "confidence_upper": 38311.96855485993
+      },
+      {
+        "days": 14,
+        "price": 38131.247234643095,
+        "probability": 0.032280676334101255,
+        "confidence_lower": 37368.62228995023,
+        "confidence_upper": 38893.87217933596
+      },
+      {
+        "days": 21,
+        "price": 38064.36759888215,
+        "probability": 0.09101117614321286,
+        "confidence_lower": 37303.08024690451,
+        "confidence_upper": 38825.65495085979
+      },
+      {
+        "days": 30,
+        "price": 39571.66074616234,
+        "probability": 0.031074934972647572,
+        "confidence_lower": 38780.22753123909,
+        "confidence_upper": 40363.09396108559
+      }
+    ],
+    "execution_instructions": {
+      "order_type": "Market Buy Order",
+      "quantity": "0 shares",
+      "stop_loss_order": "Stop Loss at $33149.84",
+      "take_profit_order": "Limit Sell at $39571.66",
+      "timing": "Execute at market open or during high volume periods"
+    },
+    "alerts": []
+  }
+]

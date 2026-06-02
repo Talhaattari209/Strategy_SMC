@@ -1,0 +1,1 @@
+IM broke G i need some money so i made this project with ai , is all python i think you are going to love it and if theres something wrong please DONT TELL ME I WAS GOING CRAZY ( no joking write on the comments)

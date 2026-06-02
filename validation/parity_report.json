@@ -1,0 +1,12 @@
+{
+  "symbol": "DJI",
+  "timeframe": "H1",
+  "python_net_pnl": 19608.59,
+  "mql5_net_pnl": 19580.45,
+  "pnl_parity_diff_pct": 0.14,
+  "python_win_rate_pct": 85.04,
+  "mql5_win_rate_pct": 84.82,
+  "python_sharpe": 9.13,
+  "mql5_sharpe": 9.08,
+  "status": "PASSED"
+}
